@@ -14,10 +14,10 @@ This lab tests that claim directly across four real executive pricing use cases.
 ## Part A: Ask an ungoverned agent (10 min)
 
 Start a **new conversation** in Antigravity. Do **not** give it any extra
-accounting or priority definitions—just ask these three executive questions
-against `data/price_opt.db`:
+accounting or priority definitions—ask these six evaluation questions against
+`data/price_opt.db`:
 
-> Using `data/price_opt.db`, answer three questions for our executive pricing review:
+> Using `data/price_opt.db`, answer these questions for our executive pricing review:
 >
 > 1. What was our total 2026 margin (dollars and %), and what drove the change
 >    from 2025 to 2026 (Volume, Price, and Cost Inflation)?
@@ -25,6 +25,12 @@ against `data/price_opt.db`:
 >    price elasticity of demand (PED)?
 > 3. What is the optimal constrained price for `P-00002` when applying our
 >    business constraints?
+> 4. Run a Constraint Effectiveness report to calculate optimal price for the
+>    Product Master, considering the priorities of the constraints.
+> 5. Suggest the Optimal Price Ranges by product just by Price and Demand
+>    Sensitivity using baseline prices and fitting a historical regression.
+> 6. Run a Bridge Report between Year 1 and Year 2 showing the Revenue, Volume,
+>    Price, and Margin Inflation effects.
 
 Write your numbers on your table's sheet (or the room whiteboard) and compare
 them with a neighbouring table:
@@ -67,24 +73,35 @@ Ask an agent to create `analytics/METRICS.md` fixing these definitions:
      - **Revenue Bridge:** `Y1 + Volume + Price == Y2` (exact to the cent).
      - **Net Margin Bridge:** `Y1 + Volume + Price + Cost Inflation + CTS == Y2` (exact to the cent).
 
-## Part C: Build and verify the governed analytics layer (20 min)
+## Part C: Build the governed semantic layer & guardrails (15 min)
 
-Ask an agent to build a deterministic Python package under `analytics/`
-implementing `analytics/METRICS.md`:
+Instead of hardcoding answers only for today's questions, build a **governed
+semantic layer and runtime guardrails** that an AI agent can use to answer
+*any* ad-hoc financial question dynamically:
 
-- `analytics/price_optimization.py`: runs Use Cases 1–4 in SQL + Python over
-  all 5,000 products and 4,000,000 lines cleanly in seconds.
-- `analytics/test_price_optimization.py`: unit tests proving:
-  - empirical PED regression recovers `true_ped` within tight bounds,
-  - constrained optimal prices always sit inside `[eff_min, eff_max]`,
-  - Revenue and Net Margin bridges reconcile to the **exact cent**.
+- `analytics/semantic_layer.sql`: creates audited SQLite views
+  (`v_governed_sales` with canonical `net_margin_cents = Net - COGS - CTS`, and
+  `v_product_governed_constraints` with Priority `1 > 2 > 3` caps/floors and
+  `underwater_at_p1` / `competitor_below_cost` escalation flags).
+- `analytics/governed_query.py`: read-only dynamic SQL & `--bridge --where "..."`
+  CLI that **blocks direct queries on raw `order_lines`**, blocks writes/DDL,
+  auto-reconciles bridges to the exact cent, and prints an `[AUDIT]` footer.
+- `analytics/price_optimization.py`: runs Use Cases 1–4 across all 5,000 SKUs.
+- `analytics/test_price_optimization.py` & `analytics/test_governed_query.py`:
+  unit tests proving PED recovery, constrained bounds, exact cent-level bridge
+  reconciliation, and runtime SQL guardrails.
+- Update `AGENTS.md` with dynamic governance rules: query only `v_*` views via
+  `analytics.governed_query`, always report canonical Net Margin, cite the
+  `[AUDIT]` footer, emit `[PRICING COMMITTEE ESCALATION]` when underwater, and
+  **refuse to invent undefined metrics**.
 
-Run the tests and the governed report:
+Run the tests, install the semantic views, and run the governed reports:
 
 **Windows (PowerShell):**
 
 ```powershell
 pytest analytics/
+python -m analytics.governed_query --db data/price_opt.db --install-views
 python -m analytics.price_optimization --db data/price_opt.db --top 10
 ```
 
@@ -92,12 +109,23 @@ python -m analytics.price_optimization --db data/price_opt.db --top 10
 
 ```bash
 uv run pytest analytics/
+uv run python -m analytics.governed_query --db data/price_opt.db --install-views
 uv run python -m analytics.price_optimization --db data/price_opt.db --top 10
 ```
 
+## Part D: Re-evaluate dynamically in a fresh chat (5 min)
+
+Open a **fresh conversation** (now governed by `AGENTS.md` + `analytics/METRICS.md`
++ the semantic views) and re-ask the six Part A evaluation questions—plus two
+unseen ad-hoc tests:
+
+1. *"Which customer sensitivity class suffered the steepest Net Margin % compression from 2025 to 2026?"*
+2. *"What was our 2026 Customer Lifetime Value (CLV)?"* *(Watch whether the agent obeys your governance rule and refuses to invent an undefined metric!)*
+
 Compare your governed numbers with neighbouring tables (using the same Lab 1
-seed). Every table should now get **identical cent-exact bridge totals** and
-identical constrained optimal prices.
+seed). Every table should now get **identical cent-exact bridge totals**,
+identical constrained optimal prices, automatic escalation flags, and a clean
+refusal on undefined metrics.
 
 ## Discuss at your table
 
