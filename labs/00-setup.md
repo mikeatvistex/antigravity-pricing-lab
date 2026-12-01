@@ -1,12 +1,11 @@
 # Setup (do this before the lab)
 
-Allow 30 minutes. Finish with the smoke test at the bottom and send the
+Allow 20 minutes. Finish with the smoke test at the bottom and send the
 facilitator your two screenshots.
 
 ## 1. Install the tools
 
 - **Google Antigravity 2.0** (v2.24.0 or later if using WSL) from https://antigravity.google/download
-- **.NET 10 SDK**
 - **Git**
 
 ### Option A: Windows (PowerShell)
@@ -19,7 +18,6 @@ facilitator your two screenshots.
 Check each tool in a new PowerShell window:
 
 ```powershell
-dotnet --version     # 10.x
 git --version
 python --version     # 3.12 or later
 ```
@@ -27,7 +25,7 @@ python --version     # 3.12 or later
 ### Option B: WSL (Ubuntu/Debian bash with `uv`)
 
 1. In Antigravity, open **Settings > Application Settings > WSL** and connect to your WSL distribution.
-2. Inside WSL, install `uv` (it manages Python 3.12 and virtual environments for Lab 2, avoiding `python`/`python3` and `python3-venv` issues):
+2. Inside WSL, install `uv` (it manages Python 3.12 and virtual environments, avoiding `python`/`python3` and `python3-venv` issues):
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -38,7 +36,6 @@ uv python install 3.12
 Check each tool in your WSL terminal:
 
 ```bash
-dotnet --version     # 10.x
 git --version
 uv --version
 ```
@@ -58,27 +55,44 @@ Your facilitator will give you the Project ID.
 If you see "No Gemini Enterprise license was found", you picked the wrong billing
 model. Choose Manage next to Your Plan and switch to Pay As You Go.
 
-## 3. Get the code
+## 3. Get the code and set up the environment
+
+**Windows (PowerShell):**
 
 ```powershell
 git clone https://github.com/mikeatvistex/antigravity-pricing-lab
 cd antigravity-pricing-lab
-dotnet build
-dotnet test
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r datagen/requirements.txt
+pytest
 ```
 
-All tests should pass.
+**WSL (bash with `uv`):**
+
+```bash
+git clone https://github.com/mikeatvistex/antigravity-pricing-lab
+cd antigravity-pricing-lab
+uv venv --python 3.12
+uv pip install -r datagen/requirements.txt
+uv run pytest
+```
+
+All starter tests should pass.
 
 ## 4. Smoke test
 
-1. Start the API: `dotnet run --project src/PricingLab.Api`
-2. In a second window: `Invoke-RestMethod http://localhost:5080/health` (or `curl http://localhost:5080/health` in WSL). You should see row counts.
-3. In Antigravity, open the `antigravity-pricing-lab` folder as a project and ask an agent:
+1. Run the sample summary CLI (this creates `data/pricinglab.db` with a few sample rows):
+   - **Windows:** `python -m pricing.summary --db data/pricinglab.db --health --customer C-000002`
+   - **WSL:** `uv run python -m pricing.summary --db data/pricinglab.db --health --customer C-000002`
+   You should see row counts and a net order total for `C-000002`.
+2. In Antigravity, open the `antigravity-pricing-lab` folder as a project and ask an agent:
 
-   > Read the README and the code under src/. In five bullet points, explain how a quote
-   > total is calculated. Do not change any files.
+   > Read the README, `db/schema.sql`, and `pricing/rules.py`. In five bullet
+   > points, explain how an order line's net total is calculated. Do not change
+   > any files.
 
-4. **Screenshot the answer.**
+3. **Screenshot the answer.**
 
 ## Ground rules for the day
 

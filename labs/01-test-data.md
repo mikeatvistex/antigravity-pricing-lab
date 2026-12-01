@@ -1,4 +1,4 @@
-# Lab 2: Parallel agents build a million-row dataset (70 minutes)
+# Lab 1: Parallel agents build a million-row dataset (70 minutes)
 
 **Goal:** split a job across several agents working at the same time, and make
 their separate pieces fit together.
@@ -13,15 +13,15 @@ every time. A seeded generator is fast, free to re-run and identical on every la
 
 ## Part A: Set the rules (10 min)
 
-Left alone, agents will pick their own language and conventions. Give them
+Left alone, agents will pick their own libraries and conventions. Give them
 standing rules so every agent starts from the same place.
 
 Create `AGENTS.md` in the repository root (Antigravity reads it automatically)
 with rules such as:
 
-- Service code under `src/` and `tests/` is C#. Data tooling under `datagen/` is Python.
+- All project code (`pricing/`, `datagen/`, `analytics/`, `tests/`) is Python 3.12+.
 - `db/schema.sql` is the source of truth. Never change it without asking.
-- Generators are deterministic: all randomness comes from one seed passed on the command line.
+- Generators are deterministic: all randomness comes from one integer seed passed on the command line.
 - Never commit generated data. `data/` is ignored by Git.
 - Each agent changes only the files it has been assigned.
 - *(WSL only)* Run Python tooling and tests through `uv run` using the repo's `.venv`.
@@ -51,7 +51,7 @@ The contract must also fix: the seed (`20261129`), the command line
 (`python -m datagen --db data/pricinglab.db --seed 20261129`), which module each
 agent owns, and the function each module exposes to the others.
 
-Commit `AGENTS.md` and `CONTRACT.md` to `main` before you go on.
+Commit `AGENTS.md` and `datagen/CONTRACT.md` to `main` before you go on.
 
 ## Part C: Dispatch four agents at once (25 min)
 
@@ -76,41 +76,39 @@ make assumptions, and which ones stray outside their assigned files.
 ## Part D: Integrate (20 min)
 
 1. Merge the four branches into `main`. Resolve anything that conflicts.
-2. Install dependencies and generate:
+2. Generate and validate the database:
 
    **Windows (PowerShell):**
 
    ```powershell
-   python -m venv .venv
    .venv\Scripts\Activate.ps1
-   pip install -r datagen/requirements.txt
    python -m datagen --db data/pricinglab.db --seed 20261129
    python -m datagen.validate --db data/pricinglab.db
+   pytest datagen/
    ```
 
    **WSL (bash with `uv`):**
 
    ```bash
-   uv venv --python 3.12
-   uv pip install -r datagen/requirements.txt
    uv run python -m datagen --db data/pricinglab.db --seed 20261129
    uv run python -m datagen.validate --db data/pricinglab.db
+   uv run pytest datagen/
    ```
 
 3. Expect the validator to fail the first time. Give the failure to an agent and
    have it find which module broke the contract. Fix and re-run.
 4. Compare your checksum with a neighbour's. They should be identical.
-5. Start the API and check `/health` shows the new counts.
+5. Check the new row counts with `pricing.summary --db data/pricinglab.db --health`.
 
-## Part E: Let the data test the service (5 min)
+## Part E: Let the data test the pricing rules (5 min)
 
-Ask an agent to add a check that takes 200 order lines at tier boundaries from
-the generated data, requests a quote for each from the running API, and compares
-the discount with what the contract says it should be. If anyone skipped the
-Lab 1 fix, this is where it shows.
+Ask an agent to add a quick boundary check that samples 200 order lines at tier
+boundaries (`min_quantity - 1`, `min_quantity`, `min_quantity + 1`) from
+`data/pricinglab.db`, prices each line through `pricing/rules.py`, and verifies
+every discount matches the contract.
 
 ## Discuss at your table
 
 - How much of the integration trouble traced back to gaps in the contract?
 - What did the validator catch that you would not have caught by reading code?
-- Four agents at once: how did reviewing their work compare with Lab 1?
+- Four agents at once: how did reviewing parallel work compare with a single chat?

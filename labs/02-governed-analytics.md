@@ -1,11 +1,11 @@
-# Lab 2B: Grounded & governed financial analysis (30 minutes)
+# Lab 2: Grounded & governed financial analysis (40 minutes)
 
 **Goal:** experience firsthand why "just asking an LLM for insights on your data"
 fails for financial reporting and forecasting—and see how a metric contract and
 tested analytics layer turn confident guesses into auditable answers.
 
 You already have a million-row B2B pricing database in `data/pricinglab.db` from
-Lab 2. A stakeholder walks up and asks: *"Why build a reporting or forecasting
+Lab 1. A stakeholder walks up and asks: *"Why build a reporting or forecasting
 solution when we can just point an AI agent at the database and ask?"*
 
 This lab tests that claim directly.
@@ -35,20 +35,20 @@ compare them with a neighbouring table:
 - Look closely at the Q1 2027 forecast: did the agent test its method against
   historical holdout data, or did it narrate a plausible-sounding story?
 
-## Part B: Define the metric contract (5 min)
+## Part B: Define the metric contract (10 min)
 
 Just as `datagen/CONTRACT.md` aligned four parallel agents, financial analysis
 needs a **semantic contract** so every query and agent computes the same truth.
 
 Ask an agent to create `analytics/METRICS.md` fixing these definitions:
 
-1. **Net line revenue (exact cents):** Must match `src/PricingLab.Core/QuoteCalculator.cs`.
+1. **Net line revenue (exact cents):** Must match `pricing/rules.py`.
    - Each line earns the **highest** `discount_percent` in its product's category
      where `quantity >= min_quantity` (or `0` if below all tiers).
    - `gross_cents = list_price_cents * quantity`
    - `net_cents = (gross_cents * (100 - discount_percent) + 50) // 100`
      *(integer half-away-from-zero rounding—never floating-point `ROUND()` or
-     banker's rounding).*
+     Python's banker's rounding `round()`).*
 2. **Discount dollars (leakage):** `discount_cents = gross_cents - net_cents`.
 3. **Customer scope:** Always report **both** explicitly, never ambiguously:
    - **Direct account:** orders where `orders.customer_id = 'C-000001'`
@@ -59,22 +59,22 @@ Ask an agent to create `analytics/METRICS.md` fixing these definitions:
    - Use a strict time-based holdout split (train on `2024-01 .. 2026-06`,
      evaluate on `2026-07 .. 2026-12`).
    - Compare any model against a **seasonal-naive baseline** (same month one
-     year earlier) and report holdout `WAPE` and `MAE` alongside the Q1 2027
-     forecast. If the model does not beat the baseline, say so explicitly.
+     year earlier) and a trailing mean, and report holdout `WAPE` and `MAE`
+     alongside the Q1 2027 forecast. If the model does not beat the simpler
+     baseline, say so explicitly.
 
-## Part C: Build and verify the governed analytics layer (15 min)
+## Part C: Build and verify the governed analytics layer (20 min)
 
 Ask an agent to build a small, deterministic Python package under `analytics/`
 that implements `analytics/METRICS.md`:
 
-- `analytics/metrics.py`: creates or queries a governed net-revenue calculation
-  (matching `QuoteCalculator.cs` to the cent), answers Questions 1 and 2
-  reproducibly, and prints the exact SQL/parameters used.
-- `analytics/forecast.py`: aggregates monthly net revenue, evaluates a baseline
-  and a simple trend+seasonality forecast on the `2026 H2` holdout, prints
-  holdout `WAPE` / `MAE`, and outputs the Q1 2027 forecast.
+- `analytics/metrics.py`: computes governed net revenue (matching
+  `pricing/rules.py` to the cent) and answers Questions 1 and 2 reproducibly.
+- `analytics/forecast.py`: aggregates monthly net revenue, evaluates baselines
+  and a trend+seasonality model on the `2026 H2` holdout, prints holdout
+  `WAPE` / `MAE`, and outputs the Q1 2027 forecast.
 - `analytics/test_metrics.py`: unit tests proving:
-  - exact match to `QuoteCalculator.cs` on `.5` cent boundaries and exact tier
+  - exact match to `pricing/rules.py` on `.5` cent boundaries and exact tier
     minimums (`quantity == min_quantity`),
   - zero row fan-out when a line qualifies for multiple tiers,
   - correct direct vs. household rollup across a 3-level customer hierarchy.
@@ -98,8 +98,13 @@ uv run python -m analytics.forecast --db data/pricinglab.db
 ```
 
 Compare your governed numbers with neighbouring tables (using the same database
-checksum from Lab 2). Every table should now get **identical cent-exact numbers**
+checksum from Lab 1). Every table should now get **identical cent-exact numbers**
 and the same backtested forecast metrics.
+
+*(Bonus: If you have extra time, add an optional `--signal seasonal` mode to
+`datagen/orders.py` with a steady growth trend and Q4 seasonality, regenerate
+to `data/pricinglab_seasonal.db`, and watch the exact same backtest harness
+switch from rejecting to selecting the trend+seasonality model.)*
 
 ## Discuss at your table
 

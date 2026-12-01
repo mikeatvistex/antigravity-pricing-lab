@@ -1,11 +1,8 @@
-bin/
-obj/
-.vs/
-*.user
 data/
 *.db
 *.db-shm
 *.db-wal
 __pycache__/
+*.pyc
 .venv/
 .pytest_cache/

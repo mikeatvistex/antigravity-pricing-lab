@@ -1,5 +1,5 @@
 -- PricingLab schema. This file is the single source of truth for the database.
--- The API applies it at startup, and the Lab 2 data generators must match it.
+-- pricing/sample_data.py applies it on first run, and the Lab 1 data generators must match it.
 -- Money is stored as whole cents. Dates are ISO 8601 text (YYYY-MM-DD).
 
 CREATE TABLE IF NOT EXISTS customers (
