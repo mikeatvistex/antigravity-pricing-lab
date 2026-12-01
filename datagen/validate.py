@@ -73,6 +73,16 @@ def compute_checksum(db_path: str) -> str:
 
         cur.execute(
             """
+            SELECT contract_id, customer_id, material_id,
+                   contract_price_cents, start_date, end_date
+            FROM customer_contracts
+            ORDER BY contract_id
+            """
+        )
+        _hash_rows(hasher, "customer_contracts", cur)
+
+        cur.execute(
+            """
             SELECT ol.material_id,
                    substr(o.order_date, 1, 4) AS yr,
                    COUNT(*),
@@ -95,7 +105,7 @@ def compute_checksum(db_path: str) -> str:
 
 
 def validate_database(db_path: str, scale: float = 1.0) -> list[tuple[str, bool, str]]:
-    """Run all 10 contract validation checks against db_path at the given scale."""
+    """Run all 11 contract validation checks against db_path at the given scale."""
     if scale <= 0:
         raise ValueError(f"scale must be > 0, got {scale}")
 
@@ -313,7 +323,42 @@ def validate_database(db_path: str, scale: float = 1.0) -> list[tuple[str, bool,
             )
         )
 
-    # 10. Deterministic checksum
+        # 10. Contract pricing integrity
+        contract_count = cur.execute(
+            "SELECT COUNT(*) FROM customer_contracts"
+        ).fetchone()[0]
+        bad_contract_dates = cur.execute(
+            "SELECT COUNT(*) FROM customer_contracts WHERE start_date > end_date"
+        ).fetchone()[0]
+        contracted_lines = cur.execute(
+            "SELECT COUNT(*) FROM order_lines WHERE is_contracted = 1"
+        ).fetchone()[0]
+        bad_contract_discounts = cur.execute(
+            """
+            SELECT COUNT(*) FROM order_lines
+            WHERE is_contracted = 1 AND discount_amount_cents > 0
+            """
+        ).fetchone()[0]
+        contracts_ok = (
+            contract_count > 0
+            and bad_contract_dates == 0
+            and contracted_lines > 0
+            and bad_contract_discounts == 0
+        )
+        results.append(
+            (
+                "contract_pricing",
+                contracts_ok,
+                (
+                    f"contracts={contract_count}, "
+                    f"bad_dates={bad_contract_dates}, "
+                    f"contracted_lines={contracted_lines}, "
+                    f"bad_discounts={bad_contract_discounts}"
+                ),
+            )
+        )
+
+    # 11. Deterministic checksum
     checksum = compute_checksum(db_path)
     checksum_ok = len(checksum) == 64 and all(ch in HEX_CHARS for ch in checksum)
     results.append(("checksum", checksum_ok, checksum))

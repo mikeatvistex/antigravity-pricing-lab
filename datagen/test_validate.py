@@ -79,6 +79,24 @@ def _build_valid_db(db_path: Path) -> Path:
             customers,
         )
 
+        contracts = [
+            (1, "C-000001", "P-00001", 5600, "2025-01-01", "2025-12-31"),
+            (2, "C-000011", "P-00005", 6000, "2026-01-01", "2026-12-31"),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO customer_contracts (
+                contract_id, customer_id, material_id,
+                contract_price_cents, start_date, end_date
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            contracts,
+        )
+        contract_lookup: dict[tuple[str, str], tuple[str, str, int]] = {
+            (c_id, m_id): (s_date, e_date, c_price)
+            for _cid, c_id, m_id, c_price, s_date, e_date in contracts
+        }
+
         orders = []
         order_lines = []
         line_id = 1
@@ -99,9 +117,18 @@ def _build_valid_db(db_path: Path) -> Path:
                 prod_idx = (i * 4 + line_num - 5) % 50
                 mat_id, _, uom, currency, base_cost, list_price, _, _, _ = products[prod_idx]
                 qty = (line_num % 3) + 1
-                gross = list_price * qty
-                discount_cents = (gross * disc_bp + 5000) // 10000
-                net_sale_cents = gross - discount_cents
+                contract = contract_lookup.get((customer_id, mat_id))
+                if contract is not None and contract[0] <= order_date <= contract[1]:
+                    eff_list = contract[2]
+                    discount_cents = 0
+                    net_sale_cents = eff_list * qty
+                    is_contracted = 1
+                else:
+                    eff_list = list_price
+                    gross = eff_list * qty
+                    discount_cents = (gross * disc_bp + 5000) // 10000
+                    net_sale_cents = gross - discount_cents
+                    is_contracted = 0
                 cogs_cents = base_cost * qty
                 cts_cents = (cogs_cents * 3 + 50) // 100 + 150
                 order_lines.append(
@@ -114,11 +141,12 @@ def _build_valid_db(db_path: Path) -> Path:
                         uom,
                         currency,
                         base_cost,
-                        list_price,
+                        eff_list,
                         discount_cents,
                         net_sale_cents,
                         cogs_cents,
                         cts_cents,
+                        is_contracted,
                     )
                 )
                 last_net_unit_by_prod[mat_id] = net_sale_cents // qty
@@ -133,8 +161,8 @@ def _build_valid_db(db_path: Path) -> Path:
             INSERT INTO order_lines (
                 line_id, order_id, line_number, material_id, qty, uom, currency,
                 unit_cost_cents, list_price_cents, discount_amount_cents,
-                net_sale_amount_cents, cogs_cents, cts_cents
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                net_sale_amount_cents, cogs_cents, cts_cents, is_contracted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             order_lines,
         )
@@ -169,7 +197,7 @@ def test_valid_database_passes_all_checks(tmp_path: Path) -> None:
     db_path = _build_valid_db(tmp_path / "valid.db")
     results = validate_database(str(db_path), scale=TEST_SCALE)
 
-    assert len(results) == 10
+    assert len(results) == 11
     for name, passed, detail in results:
         assert passed, f"Check {name} unexpectedly failed: {detail}"
 
@@ -199,7 +227,7 @@ def test_cli_exit_codes_and_output(tmp_path: Path, capsys: pytest.CaptureFixture
 
     assert rc == 0
     assert "[FAIL]" not in captured
-    assert captured.count("[PASS]") == 10
+    assert captured.count("[PASS]") == 11
     assert f"CHECKSUM: {compute_checksum(str(db_path))}" in captured
 
     with closing(sqlite3.connect(str(db_path))) as conn:
@@ -355,3 +383,50 @@ def test_product_price_bounds_and_two_year_coverage_fail(tmp_path: Path) -> None
 
     checks_year = _check_map(db_year)
     assert checks_year["two_year_coverage"][0] is False
+
+
+def test_contract_pricing_failures(tmp_path: Path) -> None:
+    # 1. Contracted line with discount_amount_cents > 0 must fail.
+    db_disc = _build_valid_db(tmp_path / "contract_disc.db")
+    with closing(sqlite3.connect(str(db_disc))) as conn:
+        conn.execute(
+            """
+            UPDATE order_lines
+            SET discount_amount_cents = 100,
+                net_sale_amount_cents = list_price_cents * qty - 100
+            WHERE is_contracted = 1
+            """
+        )
+        conn.commit()
+
+    checks_disc = _check_map(db_disc)
+    assert checks_disc["contract_pricing"][0] is False
+    assert "bad_discounts=" in checks_disc["contract_pricing"][1]
+    assert "bad_discounts=0" not in checks_disc["contract_pricing"][1]
+
+    # 2. Contract with start_date > end_date must fail.
+    db_dates = _build_valid_db(tmp_path / "contract_dates.db")
+    with closing(sqlite3.connect(str(db_dates))) as conn:
+        conn.execute("PRAGMA ignore_check_constraints = ON;")
+        conn.execute(
+            """
+            UPDATE customer_contracts
+            SET start_date = '2026-12-31', end_date = '2025-01-01'
+            WHERE contract_id = 1
+            """
+        )
+        conn.commit()
+
+    checks_dates = _check_map(db_dates)
+    assert checks_dates["contract_pricing"][0] is False
+    assert "bad_dates=1" in checks_dates["contract_pricing"][1]
+
+    # 3. Empty customer_contracts or 0 contracted lines must fail.
+    db_empty = _build_valid_db(tmp_path / "contract_empty.db")
+    with closing(sqlite3.connect(str(db_empty))) as conn:
+        conn.execute("DELETE FROM customer_contracts")
+        conn.commit()
+
+    checks_empty = _check_map(db_empty)
+    assert checks_empty["contract_pricing"][0] is False
+    assert "contracts=0" in checks_empty["contract_pricing"][1]
