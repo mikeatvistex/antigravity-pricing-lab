@@ -75,8 +75,21 @@ CREATE TABLE IF NOT EXISTS order_lines (
     discount_amount_cents  INTEGER NOT NULL CHECK (discount_amount_cents >= 0),
     net_sale_amount_cents  INTEGER NOT NULL CHECK (net_sale_amount_cents >= 0),
     cogs_cents             INTEGER NOT NULL CHECK (cogs_cents >= 0),
-    cts_cents              INTEGER NOT NULL CHECK (cts_cents >= 0)
+    cts_cents              INTEGER NOT NULL CHECK (cts_cents >= 0),
+    is_contracted          INTEGER NOT NULL DEFAULT 0 CHECK (is_contracted IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS customer_contracts (
+    contract_id           INTEGER PRIMARY KEY,
+    customer_id           TEXT NOT NULL REFERENCES customers (customer_id),
+    material_id           TEXT NOT NULL REFERENCES products (material_id),
+    contract_price_cents  INTEGER NOT NULL CHECK (contract_price_cents >= 0),
+    start_date            TEXT NOT NULL,
+    end_date              TEXT NOT NULL,
+    CHECK (start_date <= end_date)
 );
 
 CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders (customer_id);
 CREATE INDEX IF NOT EXISTS idx_order_lines_order_id ON order_lines (order_id);
+CREATE INDEX IF NOT EXISTS idx_contracts_lookup
+    ON customer_contracts (customer_id, material_id, start_date, end_date);
