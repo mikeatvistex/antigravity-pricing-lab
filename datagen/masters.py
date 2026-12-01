@@ -80,14 +80,16 @@ def make_rng(seed: int, namespace: str) -> random.Random:
 
 def generate_products(
     seed: int,
-    count: int = 50,
+    count: int = 5_000,
 ) -> list[tuple[str, str, str, str, int, int, float, None, None]]:
-    """Generate 50 products: cost $50-$100, list price +20%..+40% above cost, true_ped."""
+    """Generate products: cost $50-$100, list price +20%..+40% above cost, true_ped."""
     rng = make_rng(seed, "products")
     products: list[tuple[str, str, str, str, int, int, float, None, None]] = []
+    n_pref = len(_PRODUCT_PREFIXES)
+    n_noun = len(_PRODUCT_NOUNS)
     for i in range(1, count + 1):
-        mat_id = f"P-{i:04d}"
-        name = f"{_PRODUCT_PREFIXES[(i - 1) % len(_PRODUCT_PREFIXES)]} {_PRODUCT_NOUNS[(i - 1) // len(_PRODUCT_PREFIXES) % len(_PRODUCT_NOUNS)]} {i:02d}"
+        mat_id = f"P-{i:05d}"
+        name = f"{_PRODUCT_PREFIXES[(i - 1) % n_pref]} {_PRODUCT_NOUNS[((i - 1) // n_pref) % n_noun]} {i:04d}"
         uom = _UOMS[rng.randrange(len(_UOMS))]
         base_cost = rng.randint(5000, 10000)  # $50.00 .. $100.00
         markup_bp = rng.randint(2000, 4000)   # 20.00% .. 40.00%
@@ -100,17 +102,20 @@ def generate_products(
 
 def generate_customers(
     seed: int,
-    count: int = 20,
+    count: int = 50_000,
 ) -> list[tuple[str, str, float, str]]:
-    """Generate 20 customers with 5.0%-8.0% discount and balanced sensitivity classes."""
+    """Generate customers with 5.0%-8.0% discount and balanced sensitivity classes."""
     rng = make_rng(seed, "customers")
     customers: list[tuple[str, str, float, str]] = []
+    n_names = len(_CUSTOMER_NAMES)
+    n_sens = len(SENSITIVITY_CLASSES)
     for i in range(1, count + 1):
-        cust_id = f"C-{i:03d}"
-        name = _CUSTOMER_NAMES[i - 1] if i <= len(_CUSTOMER_NAMES) else f"Customer {i:03d}"
+        cust_id = f"C-{i:06d}"
+        base_name = _CUSTOMER_NAMES[(i - 1) % n_names]
+        name = base_name if i <= n_names else f"{base_name} #{i:05d}"
         # 5.0% .. 8.0% in 0.1% steps
         discount_pct = round(5.0 + rng.randint(0, 30) / 10.0, 1)
-        sensitivity = SENSITIVITY_CLASSES[(i - 1) % len(SENSITIVITY_CLASSES)]
+        sensitivity = SENSITIVITY_CLASSES[(i - 1) % n_sens]
         customers.append((cust_id, name, discount_pct, sensitivity))
     return customers
 

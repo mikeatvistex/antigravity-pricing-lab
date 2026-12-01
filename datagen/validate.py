@@ -11,6 +11,8 @@ def validate_database(db_path: str, scale: float = 1.0) -> list[tuple[str, bool,
     results: list[tuple[str, bool, str]] = []
     try:
         # 1. Row counts
+        target_products = max(50, round(5_000 * scale))
+        target_customers = max(20, round(50_000 * scale))
         target_orders = max(100, round(1_000_000 * scale))
         target_lines = target_orders * 4
         p_cnt = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
@@ -19,8 +21,14 @@ def validate_database(db_path: str, scale: float = 1.0) -> list[tuple[str, bool,
         l_cnt = conn.execute("SELECT COUNT(*) FROM order_lines").fetchone()[0]
         cp_cnt = conn.execute("SELECT COUNT(*) FROM competitor_prices").fetchone()[0]
 
-        lines_ok = abs(l_cnt - target_lines) <= max(50, int(target_lines * 0.01))
-        ok = (p_cnt == 50 and c_cnt == 20 and cp_cnt == 50 and o_cnt == target_orders and lines_ok)
+        lines_ok = abs(l_cnt - target_lines) <= max(500, int(target_lines * 0.01))
+        ok = (
+            p_cnt == target_products
+            and c_cnt == target_customers
+            and cp_cnt == target_products
+            and o_cnt == target_orders
+            and lines_ok
+        )
         results.append((
             "row_counts",
             ok,

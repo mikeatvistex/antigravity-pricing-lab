@@ -4,7 +4,7 @@
 same time, and make their separate pieces fit together cleanly.
 
 You need a realistic two-year B2B Price Optimization database: **1,000,000
-orders** (~**4,000,000 order lines**), 50 products, 20 customers, competitor
+orders** (~**4,000,000 order lines**), 5,000 products, 50,000 customers, competitor
 prices, prioritized business constraints, and embedded price-elasticity and
 inflation signals that anyone in the room can regenerate identically.
 
@@ -36,9 +36,9 @@ below. Review it carefully. Every other agent will rely on it.
 
 | Table | Rows | Notes |
 | --- | --- | --- |
-| `products` | 50 | IDs `P-0001`..`P-0050`. Base cost $50–$100 USD (`5000–10000` cents), list price `20%–40%` above cost, ground-truth `true_ped` (`-0.45` to `-2.40`). `revenue_class` and `margin_class` derived from 2-year sales percentiles (95th / 85th / 75th / 50th / <50th). |
-| `customers` | 20 | IDs `C-001`..`C-020`. Customer discount `5.0%–8.0%`, assigned across all 5 PED sensitivity classes (`Loyal`, `Friendly`, `Stable`, `Watchful`, `Fast Reactive`). |
-| `competitor_prices` | 50 | One primary competitor per product, randomly distributed ±$2–$5 USD (`±200–500` cents) around the product's last net sales price. |
+| `products` | 5,000 | IDs `P-00001`..`P-05000`. Base cost $50–$100 USD (`5000–10000` cents), list price `20%–40%` above cost, ground-truth `true_ped` (`-0.45` to `-2.40`). `revenue_class` and `margin_class` derived from 2-year sales percentiles (95th / 85th / 75th / 50th / <50th). |
+| `customers` | 50,000 | IDs `C-000001`..`C-050000`. Customer discount `5.0%–8.0%`, assigned across all 5 PED sensitivity classes (`Loyal`, `Friendly`, `Stable`, `Watchful`, `Fast Reactive`). |
+| `competitor_prices` | 5,000 | One primary competitor per product, randomly distributed ±$2–$5 USD (`±200–500` cents) around the product's last net sales price. |
 | `margin_constraints` | 5 | Min margin floors: `Premium >= 25%`, `Superior >= 20%`, `Luxury >= 15%`, `Standard >= 10%`, `Value >= 8%`. |
 | `revenue_constraints` | 5 | Min revenue growth floor: `>= 5%` across all 5 revenue classes (`Very High`, `High`, `Average`, `Medium`, `Low`). |
 | `competitor_constraints` | 25 | Competitor price delta by class: `Premium -1%`, `Superior -2%`, `Luxury -3%`, `Standard +4%`, `Value +5%`. |
@@ -67,7 +67,7 @@ cannot overwrite each other. Give each one the contract and one assignment.
 
 | Agent | Branch | Owns | Assignment |
 | --- | --- | --- | --- |
-| A | `datagen-masters` | `datagen/masters.py` | 50 products, 20 customers, and prioritized business constraint tables |
+| A | `datagen-masters` | `datagen/masters.py` | 5,000 products, 50,000 customers, and prioritized business constraint tables |
 | B | `datagen-sales` | `datagen/sales.py` | Streaming batch generator for 1M orders and ~4M order lines with PED demand response, seasonality, and Year-2 inflation |
 | C | `datagen-cli` | `datagen/derived.py`, `datagen/__main__.py`, `datagen/__init__.py` | Post-load derivation of Revenue/Margin classifications and ±$2–$5 competitor prices, plus the CLI entry point |
 | D | `datagen-validate` | `datagen/validate.py`, `datagen/test_validate.py` | Validator checking row counts, FKs, cost/list/discount/competitor bounds, derived classifications, 2-year coverage, and line accounting identities |

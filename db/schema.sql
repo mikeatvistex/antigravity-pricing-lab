@@ -3,7 +3,7 @@
 -- All monetary values are stored as whole cents (INTEGER). Dates are ISO 8601 (YYYY-MM-DD).
 
 CREATE TABLE IF NOT EXISTS products (
-    material_id       TEXT PRIMARY KEY,     -- 'P-0001' .. 'P-0050'
+    material_id       TEXT PRIMARY KEY,     -- 'P-00001' .. 'P-05000'
     name              TEXT NOT NULL,
     uom               TEXT NOT NULL,        -- 'EA', 'CS', 'BX'
     currency          TEXT NOT NULL,        -- 'USD'
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 CREATE TABLE IF NOT EXISTS customers (
-    customer_id        TEXT PRIMARY KEY,    -- 'C-001' .. 'C-020'
+    customer_id        TEXT PRIMARY KEY,    -- 'C-000001' .. 'C-050000'
     name               TEXT NOT NULL,
     discount_percent   REAL NOT NULL CHECK (discount_percent BETWEEN 5.0 AND 8.0),
     sensitivity_class  TEXT NOT NULL CHECK (sensitivity_class IN (

@@ -64,12 +64,11 @@ def stream_orders_and_lines(
     n_customers = len(customers)
 
     # Skew product demand weights so Revenue Classification percentiles separate cleanly
-    # (top products generate much more revenue than bottom products).
+    # while ensuring every product (even at 5,000 SKUs) gets strong coverage across both years.
     prod_cum_weights: list[int] = []
     w_sum = 0
     for idx in range(n_products):
-        # Smooth Pareto-like integer weight: rank 1 highest, rank 50 lowest
-        w = max(5, int(1000 // (idx + 3)))
+        w = max(20, (n_products * 4) // (idx + 10))
         w_sum += w
         prod_cum_weights.append(w_sum)
 

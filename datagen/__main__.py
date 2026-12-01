@@ -20,6 +20,8 @@ from datagen.sales import (
     stream_orders_and_lines,
 )
 
+_BASE_PRODUCTS = 5_000
+_BASE_CUSTOMERS = 50_000
 _BASE_ORDERS = 1_000_000
 
 
@@ -41,10 +43,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--scale must be greater than 0")
 
     start = time.perf_counter()
+    product_count = max(50, round(_BASE_PRODUCTS * args.scale))
+    customer_count = max(20, round(_BASE_CUSTOMERS * args.scale))
     order_count = max(100, round(_BASE_ORDERS * args.scale))
 
-    products = generate_products(seed=args.seed, count=50)
-    customers = generate_customers(seed=args.seed, count=20)
+    products = generate_products(seed=args.seed, count=product_count)
+    customers = generate_customers(seed=args.seed, count=customer_count)
     comp_constraints = generate_competitor_constraints()
 
     db_path = pathlib.Path(args.db)
