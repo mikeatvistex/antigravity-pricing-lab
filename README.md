@@ -69,4 +69,5 @@ To use a different database file, set the `Database__Path` environment variable.
 1. `labs/00-setup.md`: pre-work and smoke test
 2. `labs/01-bug-fix.md`: one agent, one bug, a careful review (40 min)
 3. `labs/02-test-data.md`: parallel agents build a million-row dataset (70 min)
-4. `labs/03-stretch.md`: performance diagnosis, or a larger feature with subagents (30 min)
+4. `labs/02b-governed-analytics.md`: grounded & governed financial analysis (30 min)
+5. `labs/03-stretch.md`: performance diagnosis, or a larger feature with subagents (30 min)
