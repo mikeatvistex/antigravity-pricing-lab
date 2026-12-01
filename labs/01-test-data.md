@@ -52,6 +52,7 @@ Signals and accounting rules the data must contain on purpose:
 - **Year-2 inflation & price adjustment:** Year 2 (`2026`) applies `3%–6%` unit cost inflation and `2%–5%` list price adjustment so Year 1 → Year 2 Price-Volume-Margin bridges show real inflation effects.
 - **Exact line accounting identity:** `net_sale_amount_cents == list_price_cents * qty - discount_amount_cents` and `cogs_cents == unit_cost_cents * qty` on every row.
 - **Explicit CTS (Cost-to-Serve) rule:** Fix a deterministic CTS formula in the contract (e.g., `3%` of `cogs_cents` + $1.50 per line) so downstream margin analysis is unambiguous.
+- **Combinatorial names at scale (no Faker, no `#00021` suffixes):** Generate 100% unique, realistic B2B customer and product names using pure-stdlib Cartesian word lists traversed with a seeded coprime stride—for example, `60` brand roots × `45` industry terms × `25` regions × `15` corporate suffixes (`1,012,500` unique customer names for `50,000` rows) and `25 × 25 × 20 × 8` (`100,000` unique product names for `5,000` rows)—with deterministic accented, apostrophe, and non-Latin international names mixed in.
 - **Batched streaming inserts:** Insert `orders` and `order_lines` in batches (e.g., 50,000 orders at a time) so 1M orders / ~4M lines loads cleanly in under a minute without exhausting RAM.
 
 The contract must also fix: the seed (`20261129`), the command line
