@@ -1,15 +1,17 @@
-# Lab 1: Parallel agents build a million-row dataset (70 minutes)
+# Lab 1: Parallel agents build a 1M-order price-optimization dataset (70 minutes)
 
-**Goal:** split a job across several agents working at the same time, and make
-their separate pieces fit together.
+**Goal:** split a large synthetic data job across four agents working at the
+same time, and make their separate pieces fit together cleanly.
 
-The sample database has five customers. You need a realistic one: about a
-million order lines, with awkward edge cases, that anyone in the room can
-regenerate exactly.
+You need a realistic two-year B2B Price Optimization database: **1,000,000
+orders** (~**4,000,000 order lines**), 50 products, 20 customers, competitor
+prices, prioritized business constraints, and embedded price-elasticity and
+inflation signals that anyone in the room can regenerate identically.
 
 **The rule that makes this work:** agents write generator *code*. They do not
-write the rows. A model emitting a million rows is slow, expensive and different
-every time. A seeded generator is fast, free to re-run and identical on every laptop.
+write the rows. A model emitting millions of rows is slow, expensive and
+different every time. A seeded, batched generator is fast, free to re-run and
+identical on every laptop.
 
 ## Part A: Set the rules (10 min)
 
@@ -19,10 +21,10 @@ standing rules so every agent starts from the same place.
 Create `AGENTS.md` in the repository root (Antigravity reads it automatically)
 with rules such as:
 
-- All project code (`pricing/`, `datagen/`, `analytics/`, `tests/`) is Python 3.12+.
+- All project code (`datagen/`, `analytics/`, `tests/`) is Python 3.12+ using the standard library for generators (no Faker).
 - `db/schema.sql` is the source of truth. Never change it without asking.
-- Generators are deterministic: all randomness comes from one integer seed passed on the command line.
-- Never commit generated data. `data/` is ignored by Git.
+- Generators are deterministic: all randomness comes from one integer seed passed on the command line, using SHA-256 per-module RNG derivation.
+- Money is stored as whole cents (`int`). Never commit generated data (`data/` is ignored by Git).
 - Each agent changes only the files it has been assigned.
 - *(WSL only)* Run Python tooling and tests through `uv run` using the repo's `.venv`.
 
@@ -34,24 +36,29 @@ below. Review it carefully. Every other agent will rely on it.
 
 | Table | Rows | Notes |
 | --- | --- | --- |
-| customers | 50,000 | IDs C-000001 upward. Hierarchies up to 3 levels deep, no cycles. Some customers have no orders. |
-| products | 5,000 | IDs P-00001 upward. About 12 categories. Include a few free items (0 cents) and a few very expensive ones. |
-| discount_tiers | 2 to 4 per category | Strictly increasing minimum quantity and percentage within a category. |
-| orders | 250,000 | IDs O-0000001 upward. Dates from 2024-01-01 to 2026-12-31. Skewed: 1% of customers place about 30% of orders. |
-| order_lines | about 1,000,000 | Average 4 lines per order, line numbers start at 1. |
+| `products` | 50 | IDs `P-0001`..`P-0050`. Base cost $50–$100 USD (`5000–10000` cents), list price `20%–40%` above cost, ground-truth `true_ped` (`-0.45` to `-2.40`). `revenue_class` and `margin_class` derived from 2-year sales percentiles (95th / 85th / 75th / 50th / <50th). |
+| `customers` | 20 | IDs `C-001`..`C-020`. Customer discount `5.0%–8.0%`, assigned across all 5 PED sensitivity classes (`Loyal`, `Friendly`, `Stable`, `Watchful`, `Fast Reactive`). |
+| `competitor_prices` | 50 | One primary competitor per product, randomly distributed ±$2–$5 USD (`±200–500` cents) around the product's last net sales price. |
+| `margin_constraints` | 5 | Min margin floors: `Premium >= 25%`, `Superior >= 20%`, `Luxury >= 15%`, `Standard >= 10%`, `Value >= 8%`. |
+| `revenue_constraints` | 5 | Min revenue growth floor: `>= 5%` across all 5 revenue classes (`Very High`, `High`, `Average`, `Medium`, `Low`). |
+| `competitor_constraints` | 25 | Competitor price delta by class: `Premium -1%`, `Superior -2%`, `Luxury -3%`, `Standard +4%`, `Value +5%`. |
+| `constraint_priorities` | 3 | Priority `1`: Competitor Constraint, Priority `2`: Margin Constraints, Priority `3`: Revenue Constraints. |
+| `orders` | 1,000,000 | IDs `O-0000001`..`O-1000000`. Two-year timeline (`2025-01-01`..`2026-12-31`) with organic YoY volume growth and B2B monthly/weekday seasonality. |
+| `order_lines` | ~4,000,000 | Average 4 lines per order (1–7 lines, 1-based `line_number`). Includes `qty`, `uom`, `currency`, `unit_cost_cents`, `list_price_cents`, `discount_amount_cents`, `net_sale_amount_cents`, `cogs_cents`, and `cts_cents`. |
 
-Edge cases the data must contain on purpose:
+Signals and accounting rules the data must contain on purpose:
 
-- Quantities exactly at a tier minimum, one below it and one above it
-- Customer names with accents, apostrophes, non-Latin scripts and a few 200-character names
-- Orders dated 2024-02-29
-- At least one customer with more than 500 orders
+- **Historical price variation + PED response:** Transaction list prices vary around baseline (`0.85x–1.15x`) and `qty` responds to price using `true_ped` scaled by customer sensitivity, so historical log-log regression recovers real elasticities.
+- **Year-2 inflation & price adjustment:** Year 2 (`2026`) applies `3%–6%` unit cost inflation and `2%–5%` list price adjustment so Year 1 → Year 2 Price-Volume-Margin bridges show real inflation effects.
+- **Exact line accounting identity:** `net_sale_amount_cents == list_price_cents * qty - discount_amount_cents` and `cogs_cents == unit_cost_cents * qty` on every row.
+- **Explicit CTS (Cost-to-Serve) rule:** Fix a deterministic CTS formula in the contract (e.g., `3%` of `cogs_cents` + $1.50 per line) so downstream margin analysis is unambiguous.
+- **Batched streaming inserts:** Insert `orders` and `order_lines` in batches (e.g., 50,000 orders at a time) so 1M orders / ~4M lines loads cleanly in under a minute without exhausting RAM.
 
 The contract must also fix: the seed (`20261129`), the command line
-(`python -m datagen --db data/pricinglab.db --seed 20261129`), which module each
-agent owns, and the function each module exposes to the others.
+(`python -m datagen --db data/price_opt.db --seed 20261129 [--scale 1.0]`),
+which module each agent owns, and the function each module exposes to the others.
 
-Commit `AGENTS.md` and `datagen/CONTRACT.md` to `main` before you go on.
+Commit `AGENTS.md` and `datagen/CONTRACT.md` to your branch before you go on.
 
 ## Part C: Dispatch four agents at once (25 min)
 
@@ -60,55 +67,53 @@ cannot overwrite each other. Give each one the contract and one assignment.
 
 | Agent | Branch | Owns | Assignment |
 | --- | --- | --- | --- |
-| A | `datagen-customers` | `datagen/customers.py` | Customers and hierarchies |
-| B | `datagen-products` | `datagen/products.py` | Products and discount tiers |
-| C | `datagen-orders` | `datagen/orders.py`, `datagen/__main__.py` | Orders and lines, plus the command-line entry point that runs everything in one transaction |
-| D | `datagen-validate` | `datagen/validate.py`, `datagen/test_validate.py` | A validator that checks the finished database against the contract |
-
-The validator should check at least: row counts within 1% of target, every
-foreign key resolves, IDs match their formats, line numbers are contiguous per
-order, no hierarchy cycles, each listed edge case is present, and a checksum of
-the whole database so two people can compare runs.
+| A | `datagen-masters` | `datagen/masters.py` | 50 products, 20 customers, and prioritized business constraint tables |
+| B | `datagen-sales` | `datagen/sales.py` | Streaming batch generator for 1M orders and ~4M order lines with PED demand response, seasonality, and Year-2 inflation |
+| C | `datagen-cli` | `datagen/derived.py`, `datagen/__main__.py`, `datagen/__init__.py` | Post-load derivation of Revenue/Margin classifications and ±$2–$5 competitor prices, plus the CLI entry point |
+| D | `datagen-validate` | `datagen/validate.py`, `datagen/test_validate.py` | Validator checking row counts, FKs, cost/list/discount/competitor bounds, derived classifications, 2-year coverage, and line accounting identities |
 
 While they work, watch all four. Notice which ones ask questions, which ones
 make assumptions, and which ones stray outside their assigned files.
 
 ## Part D: Integrate (20 min)
 
-1. Merge the four branches into `main`. Resolve anything that conflicts.
-2. Generate and validate the database:
+1. Merge the four branches together. Resolve anything that conflicts.
+2. Run a fast smoke check at `--scale 0.005` (5,000 orders), then generate and
+   validate the full 1,000,000-order database:
 
    **Windows (PowerShell):**
 
    ```powershell
    .venv\Scripts\Activate.ps1
-   python -m datagen --db data/pricinglab.db --seed 20261129
-   python -m datagen.validate --db data/pricinglab.db
+   python -m datagen --db data/price_opt.db --seed 20261129 --scale 1.0
+   python -m datagen.validate --db data/price_opt.db --scale 1.0
    pytest datagen/
    ```
 
    **WSL (bash with `uv`):**
 
    ```bash
-   uv run python -m datagen --db data/pricinglab.db --seed 20261129
-   uv run python -m datagen.validate --db data/pricinglab.db
+   uv run python -m datagen --db data/price_opt.db --seed 20261129 --scale 1.0
+   uv run python -m datagen.validate --db data/price_opt.db --scale 1.0
    uv run pytest datagen/
    ```
 
 3. Expect the validator to fail the first time. Give the failure to an agent and
    have it find which module broke the contract. Fix and re-run.
-4. Compare your checksum with a neighbour's. They should be identical.
-5. Check the new row counts with `pricing.summary --db data/pricinglab.db --health`.
+4. Compare your row counts and checksum with a neighbour's. They should match.
 
-## Part E: Let the data test the pricing rules (5 min)
+## Part E: Verify the embedded pricing signals (5 min)
 
-Ask an agent to add a quick boundary check that samples 200 order lines at tier
-boundaries (`min_quantity - 1`, `min_quantity`, `min_quantity + 1`) from
-`data/pricinglab.db`, prices each line through `pricing/rules.py`, and verifies
-every discount matches the contract.
+Ask an agent to run a quick SQL sanity check on `data/price_opt.db` confirming:
+
+- Every product has both a `revenue_class` and `margin_class`, and all 5 tiers
+  are represented in each.
+- Year 2 (`2026`) average `unit_cost_cents` is `3%–6%` higher than Year 1
+  (`2025`), confirming the inflation signal needed for Lab 2.
 
 ## Discuss at your table
 
-- How much of the integration trouble traced back to gaps in the contract?
+- How much of the integration trouble traced back to gaps in the contract
+  (for example, CTS formulas or percentile cutoffs)?
 - What did the validator catch that you would not have caught by reading code?
 - Four agents at once: how did reviewing parallel work compare with a single chat?
