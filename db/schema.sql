@@ -77,3 +77,6 @@ CREATE TABLE IF NOT EXISTS order_lines (
     cogs_cents             INTEGER NOT NULL CHECK (cogs_cents >= 0),
     cts_cents              INTEGER NOT NULL CHECK (cts_cents >= 0)
 );
+
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders (customer_id);
+CREATE INDEX IF NOT EXISTS idx_order_lines_order_id ON order_lines (order_id);

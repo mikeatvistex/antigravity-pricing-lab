@@ -1,8 +1,4 @@
-"""Customer order summary and database health CLI.
-
-Note: `get_customer_summary` intentionally uses an N+1 per-order query pattern
-without indexes (seeded for Lab 3 Option A performance diagnosis at 1M orders / ~4M lines).
-"""
+"""Customer order summary and database health CLI."""
 
 from __future__ import annotations
 
@@ -34,29 +30,25 @@ def get_customer_summary(
     conn: sqlite3.Connection,
     customer_id: str,
 ) -> CustomerSummary:
-    """Compute total net revenue and net margin (Net - COGS - CTS) for a customer."""
-    order_rows = conn.execute(
-        "SELECT order_id FROM orders WHERE customer_id = ?",
+    """Compute total net revenue and net margin (Net - COGS - CTS) in one joined query."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(DISTINCT o.order_id),
+            COALESCE(SUM(ol.net_sale_amount_cents), 0),
+            COALESCE(SUM(ol.net_sale_amount_cents - ol.cogs_cents - ol.cts_cents), 0)
+        FROM orders o
+        LEFT JOIN order_lines ol ON ol.order_id = o.order_id
+        WHERE o.customer_id = ?
+        """,
         (customer_id,),
-    ).fetchall()
-
-    net_revenue = 0
-    net_margin = 0
-    for (order_id,) in order_rows:
-        line_rows = conn.execute(
-            "SELECT net_sale_amount_cents, cogs_cents, cts_cents "
-            "FROM order_lines WHERE order_id = ? ORDER BY line_number",
-            (order_id,),
-        ).fetchall()
-        for net_sale, cogs, cts in line_rows:
-            net_revenue += int(net_sale)
-            net_margin += int(net_sale) - int(cogs) - int(cts)
+    ).fetchone()
 
     return CustomerSummary(
         customer_id=customer_id,
-        order_count=len(order_rows),
-        net_revenue_cents=net_revenue,
-        net_margin_cents=net_margin,
+        order_count=int(row[0]),
+        net_revenue_cents=int(row[1]),
+        net_margin_cents=int(row[2]),
     )
 
 

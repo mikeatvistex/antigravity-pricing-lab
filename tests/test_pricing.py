@@ -51,3 +51,23 @@ def test_sample_db_and_customer_summary(tmp_path: Path):
         assert summary.net_margin_cents < summary.net_revenue_cents
     finally:
         conn.close()
+
+
+def test_customer_summary_uses_single_indexed_query(tmp_path: Path):
+    db_path = ensure_sample_db(tmp_path / "sample.db")
+    conn = sqlite3.connect(db_path)
+    try:
+        executed: list[str] = []
+        conn.set_trace_callback(executed.append)
+        get_customer_summary(conn, "C-000001")
+        conn.set_trace_callback(None)
+        assert len(executed) == 1
+
+        plan = " | ".join(
+            r[3]
+            for r in conn.execute("EXPLAIN QUERY PLAN " + executed[0]).fetchall()
+        )
+        assert "idx_orders_customer_id" in plan
+        assert "idx_order_lines_order_id" in plan
+    finally:
+        conn.close()
