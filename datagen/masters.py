@@ -447,3 +447,80 @@ def generate_competitor_constraints() -> list[tuple[str, str, float]]:
         for margin_class, _ in MARGIN_CONSTRAINTS
         for revenue_class, _ in REVENUE_CONSTRAINTS
     ]
+
+
+_CONTRACT_DATE_WINDOWS: tuple[tuple[str, str], ...] = (
+    ("2025-01-01", "2025-12-31"),
+    ("2026-01-01", "2026-12-31"),
+    ("2025-01-01", "2026-12-31"),
+    ("2025-01-01", "2025-09-30"),
+    ("2025-04-01", "2025-12-31"),
+    ("2025-07-01", "2026-06-30"),
+    ("2025-10-01", "2026-09-30"),
+    ("2026-01-01", "2026-09-30"),
+    ("2026-04-01", "2026-12-31"),
+    ("2025-07-01", "2026-12-31"),
+)
+
+
+def generate_customer_contracts(
+    seed: int,
+    products: list[tuple[str, str, str, str, int, int, float, None, None]],
+    customers: list[tuple[str, str, float, str]],
+    contract_count: int | None = None,
+) -> list[tuple[int, str, str, int, str, str]]:
+    """Generate deterministic customer_contracts rows matching db/schema.sql.
+
+    Returns rows of (contract_id, customer_id, material_id,
+    contract_price_cents, start_date, end_date).
+    """
+    n_products = len(products)
+    n_customers = len(customers)
+    pool_size = n_customers * n_products
+
+    if contract_count is None:
+        target_count = min(pool_size, max(20, n_customers // 2)) if pool_size > 0 else 0
+    else:
+        if contract_count < 0:
+            raise ValueError(f"contract_count must be >= 0, got {contract_count}")
+        target_count = min(pool_size, contract_count)
+
+    if target_count == 0 or pool_size == 0:
+        return []
+
+    rng = make_rng(seed, "contracts")
+    offset = rng.randrange(pool_size)
+    stride = _pick_coprime_stride(rng, pool_size) if pool_size > 1 else 1
+    n_windows = len(_CONTRACT_DATE_WINDOWS)
+
+    contracts: list[tuple[int, str, str, int, str, str]] = []
+    for i in range(target_count):
+        pos = (offset + i * stride) % pool_size
+        c_idx = pos // n_products
+        p_idx = pos % n_products
+
+        customer_id = customers[c_idx][0]
+        prod = products[p_idx]
+        material_id = prod[0]
+        base_cost_cents = prod[4]
+        list_price_cents = prod[5]
+
+        min_price = (base_cost_cents * 10800 + 5000) // 10000
+        max_price = (list_price_cents * 9400 + 5000) // 10000
+        if max_price < min_price:
+            max_price = min_price
+        contract_price_cents = rng.randint(min_price, max_price)
+
+        start_date, end_date = _CONTRACT_DATE_WINDOWS[rng.randrange(n_windows)]
+        contracts.append(
+            (
+                i + 1,
+                customer_id,
+                material_id,
+                contract_price_cents,
+                start_date,
+                end_date,
+            )
+        )
+
+    return contracts

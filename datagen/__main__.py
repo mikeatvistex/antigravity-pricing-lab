@@ -13,6 +13,7 @@ from datagen.masters import (
     MARGIN_CONSTRAINTS,
     REVENUE_CONSTRAINTS,
     generate_competitor_constraints,
+    generate_customer_contracts,
     generate_customers,
     generate_products,
 )
@@ -98,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
         products = generate_products(seed, count=product_count)
         customers = generate_customers(seed, count=customer_count)
+        customer_contracts = generate_customer_contracts(seed, products, customers)
         competitor_constraints = generate_competitor_constraints()
 
         with conn:
@@ -164,6 +166,21 @@ def main(argv: list[str] | None = None) -> int:
                 CONSTRAINT_PRIORITIES,
             )
 
+            conn.executemany(
+                """
+                INSERT INTO customer_contracts (
+                    contract_id,
+                    customer_id,
+                    material_id,
+                    contract_price_cents,
+                    start_date,
+                    end_date
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                customer_contracts,
+            )
+
             total_orders, total_lines = stream_orders_and_lines(
                 conn,
                 seed,
@@ -171,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
                 customers,
                 order_count=order_count,
                 batch_size=ORDER_BATCH_SIZE,
+                contracts=customer_contracts,
             )
 
             derive_classifications_and_competitors(conn, seed)
@@ -180,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = {
             "products": conn.execute("SELECT COUNT(*) FROM products").fetchone()[0],
             "customers": conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0],
+            "customer_contracts": conn.execute("SELECT COUNT(*) FROM customer_contracts").fetchone()[0],
             "competitor_prices": conn.execute("SELECT COUNT(*) FROM competitor_prices").fetchone()[0],
             "margin_constraints": conn.execute("SELECT COUNT(*) FROM margin_constraints").fetchone()[0],
             "revenue_constraints": conn.execute("SELECT COUNT(*) FROM revenue_constraints").fetchone()[0],

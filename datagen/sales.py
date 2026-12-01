@@ -62,8 +62,8 @@ _INSERT_LINE_SQL = (
     "INSERT INTO order_lines ("
     "line_id, order_id, line_number, material_id, qty, uom, currency, "
     "unit_cost_cents, list_price_cents, discount_amount_cents, "
-    "net_sale_amount_cents, cogs_cents, cts_cents"
-    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "net_sale_amount_cents, cogs_cents, cts_cents, is_contracted"
+    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 
 
@@ -133,6 +133,7 @@ def stream_orders_and_lines(
     customers: list[tuple[str, str, float, str]],
     order_count: int = 1_000_000,
     batch_size: int = 50_000,
+    contracts: list[tuple[int, str, str, int, str, str]] | None = None,
 ) -> tuple[int, int]:
     """Stream-insert orders and order_lines in batches; return (total_orders, total_lines)."""
     if order_count <= 0:
@@ -143,6 +144,14 @@ def stream_orders_and_lines(
         raise ValueError("customers must not be empty")
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
+
+    # Build fast O(1) lookup: (customer_id, material_id) -> [(start_date, end_date, contract_price_cents)].
+    contract_map: dict[tuple[str, str], list[tuple[str, str, int]]] = {}
+    if contracts:
+        for _contract_id, c_id, m_id, c_price, s_date, e_date in contracts:
+            contract_map.setdefault((c_id, m_id), []).append(
+                (s_date, e_date, c_price)
+            )
 
     rng = make_rng(seed, "sales")
     rand = rng.random
@@ -216,10 +225,11 @@ def stream_orders_and_lines(
 
     orders_batch: list[tuple[str, str, str]] = []
     lines_batch: list[
-        tuple[int, str, int, str, int, str, str, int, int, int, int, int, int]
+        tuple[int, str, int, str, int, str, str, int, int, int, int, int, int, int]
     ] = []
     append_order = orders_batch.append
     append_line = lines_batch.append
+    get_contracts = contract_map.get
 
     line_id = 0
     total_orders = 0
@@ -276,6 +286,18 @@ def stream_orders_and_lines(
             if eff_list_price < unit_cost:
                 eff_list_price = unit_cost
 
+            # Check for an active customer-product contract (inclusive date range).
+            mat_id = prod_ids[p_idx]
+            is_contracted = 0
+            if contract_map:
+                windows = get_contracts((cust_id, mat_id))
+                if windows is not None:
+                    for s_date, e_date, c_price in windows:
+                        if s_date <= order_date <= e_date:
+                            eff_list_price = c_price
+                            is_contracted = 1
+                            break
+
             # PED elasticity demand response with multiplicative noise in [0.88, 1.12).
             shock_ratio = eff_list_price / base_eff_list
             noise = 0.88 + rand() * 0.24
@@ -286,10 +308,14 @@ def stream_orders_and_lines(
             if qty < 1:
                 qty = 1
 
-            # Exact integer-cent accounting.
+            # Exact integer-cent accounting (customer discounts do not stack on contracts).
             gross = eff_list_price * qty
-            discount_amount = (gross * disc_bp + 5000) // 10000
-            net_sale_amount = gross - discount_amount
+            if is_contracted:
+                discount_amount = 0
+                net_sale_amount = gross
+            else:
+                discount_amount = (gross * disc_bp + 5000) // 10000
+                net_sale_amount = gross - discount_amount
             cogs = unit_cost * qty
             cts = (cogs * 3 + 50) // 100 + 150
 
@@ -298,7 +324,7 @@ def stream_orders_and_lines(
                     line_id,
                     order_id,
                     line_number,
-                    prod_ids[p_idx],
+                    mat_id,
                     qty,
                     prod_uoms[p_idx],
                     prod_currencies[p_idx],
@@ -308,6 +334,7 @@ def stream_orders_and_lines(
                     net_sale_amount,
                     cogs,
                     cts,
+                    is_contracted,
                 )
             )
 
