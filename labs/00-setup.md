@@ -82,15 +82,15 @@ All starter tests should pass.
 
 ## 4. Smoke test
 
-1. Run the sample summary CLI (this creates `data/pricinglab.db` with a few sample rows):
-   - **Windows:** `python -m pricing.summary --db data/pricinglab.db --health --customer C-000002`
-   - **WSL:** `uv run python -m pricing.summary --db data/pricinglab.db --health --customer C-000002`
-   You should see row counts and a net order total for `C-000002`.
+1. Run the sample summary CLI (this creates `data/price_opt.db` with a 5-product / 5-customer sample dataset):
+   - **Windows:** `python -m pricing.summary --db data/price_opt.db --health --customer C-000001`
+   - **WSL:** `uv run python -m pricing.summary --db data/price_opt.db --health --customer C-000001`
+   You should see row counts and net revenue / net margin totals for `C-000001`.
 2. In Antigravity, open the `antigravity-pricing-lab` folder as a project and ask an agent:
 
    > Read the README, `db/schema.sql`, and `pricing/rules.py`. In five bullet
-   > points, explain how an order line's net total is calculated. Do not change
-   > any files.
+   > points, explain how net revenue and net margin (including CTS) are
+   > calculated for an order line. Do not change any files.
 
 3. **Screenshot the answer.**
 

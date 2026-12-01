@@ -1,76 +1,64 @@
-"""Canonical volume-discount and line-pricing rules (whole cents, integer math)."""
+"""Canonical Price Optimization line-accounting rules (whole cents, integer math)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
-
-
-@dataclass(frozen=True)
-class DiscountTier:
-    category: str
-    min_quantity: int
-    discount_percent: int
-
-
-@dataclass(frozen=True)
-class Product:
-    sku: str
-    name: str
-    category: str
-    list_price_cents: int
 
 
 @dataclass(frozen=True)
 class PricedLine:
-    sku: str
-    quantity: int
-    unit_price_cents: int
-    discount_percent: int
-    gross_cents: int
-    net_cents: int
+    material_id: str
+    qty: int
+    unit_cost_cents: int
+    list_price_cents: int
+    discount_amount_cents: int
+    net_sale_amount_cents: int
+    cogs_cents: int
+    cts_cents: int
 
+    @property
+    def gross_margin_cents(self) -> int:
+        return self.net_sale_amount_cents - self.cogs_cents
 
-def get_discount_percent(
-    category: str,
-    quantity: int,
-    tiers: Iterable[DiscountTier],
-) -> int:
-    """Return the discount percent of the highest tier whose min_quantity <= quantity."""
-    if quantity <= 0:
-        raise ValueError("quantity must be greater than zero")
-
-    best_percent = 0
-    best_min_quantity = 0
-    category_lower = category.lower()
-
-    for tier in tiers:
-        if tier.category.lower() != category_lower:
-            continue
-        if quantity >= tier.min_quantity and tier.min_quantity >= best_min_quantity:
-            best_percent = tier.discount_percent
-            best_min_quantity = tier.min_quantity
-
-    return best_percent
+    @property
+    def net_margin_cents(self) -> int:
+        return self.net_sale_amount_cents - self.cogs_cents - self.cts_cents
 
 
 def price_line(
-    product: Product,
-    quantity: int,
-    tiers: Iterable[DiscountTier],
+    material_id: str,
+    qty: int,
+    unit_cost_cents: int,
+    list_price_cents: int,
+    customer_discount_percent: float,
 ) -> PricedLine:
-    """Price one order line using integer half-away-from-zero cent rounding."""
-    if quantity <= 0:
-        raise ValueError(f"Quantity for {product.sku} must be greater than zero.")
+    """Compute exact integer-cent line accounting for a Price Optimization order line.
 
-    percent = get_discount_percent(product.category, quantity, tiers)
-    gross = product.list_price_cents * quantity
-    net = (gross * (100 - percent) + 50) // 100
+    - gross = list_price_cents * qty
+    - discount_amount = round(gross * discount_bp / 10000) half-away-from-zero
+    - net_sale = gross - discount_amount
+    - cogs = unit_cost_cents * qty
+    - cts (Cost-to-Serve) = 3% of cogs (half-away-from-zero) + $1.50 (150 cents) per line
+    """
+    if qty <= 0:
+        raise ValueError(f"Quantity for {material_id} must be greater than zero.")
+    if unit_cost_cents < 0 or list_price_cents < 0:
+        raise ValueError("Prices and costs must be non-negative.")
+
+    disc_bp = round(customer_discount_percent * 100)
+    gross = list_price_cents * qty
+    discount_amt = (gross * disc_bp + 5000) // 10000
+    net_sale = gross - discount_amt
+    cogs = unit_cost_cents * qty
+    cts = (cogs * 3 + 50) // 100 + 150
+
     return PricedLine(
-        sku=product.sku,
-        quantity=quantity,
-        unit_price_cents=product.list_price_cents,
-        discount_percent=percent,
-        gross_cents=gross,
-        net_cents=net,
+        material_id=material_id,
+        qty=qty,
+        unit_cost_cents=unit_cost_cents,
+        list_price_cents=list_price_cents,
+        discount_amount_cents=discount_amt,
+        net_sale_amount_cents=net_sale,
+        cogs_cents=cogs,
+        cts_cents=cts,
     )
