@@ -1,40 +1,79 @@
--- PricingLab schema. This file is the single source of truth for the database.
--- pricing/sample_data.py applies it on first run, and the Lab 1 data generators must match it.
--- Money is stored as whole cents. Dates are ISO 8601 text (YYYY-MM-DD).
-
-CREATE TABLE IF NOT EXISTS customers (
-    customer_id         TEXT PRIMARY KEY,   -- 'C-' followed by 6 digits, e.g. C-000042
-    name                TEXT NOT NULL,
-    segment             TEXT NOT NULL CHECK (segment IN ('Enterprise', 'MidMarket', 'SMB')),
-    country_code        TEXT NOT NULL,      -- ISO 3166-1 alpha-2, e.g. US
-    parent_customer_id  TEXT REFERENCES customers (customer_id)
-);
+-- Price Optimization schema (prototyped from Sample Use Case for AI.xlsx).
+-- Single source of truth for the database, generators, validator, and Use Cases 1-4.
+-- All monetary values are stored as whole cents (INTEGER). Dates are ISO 8601 (YYYY-MM-DD).
 
 CREATE TABLE IF NOT EXISTS products (
-    sku               TEXT PRIMARY KEY,     -- 'P-' followed by 5 digits, e.g. P-00042
+    material_id       TEXT PRIMARY KEY,     -- 'P-0001' .. 'P-0050'
     name              TEXT NOT NULL,
-    category          TEXT NOT NULL,
-    list_price_cents  INTEGER NOT NULL CHECK (list_price_cents >= 0)
+    uom               TEXT NOT NULL,        -- 'EA', 'CS', 'BX'
+    currency          TEXT NOT NULL,        -- 'USD'
+    base_cost_cents   INTEGER NOT NULL CHECK (base_cost_cents BETWEEN 5000 AND 10000),
+    list_price_cents  INTEGER NOT NULL CHECK (list_price_cents >= base_cost_cents),
+    true_ped          REAL NOT NULL,        -- ground-truth elasticity used for synthetic demand
+    revenue_class     TEXT CHECK (revenue_class IN ('Very High', 'High', 'Average', 'Medium', 'Low')),
+    margin_class      TEXT CHECK (margin_class IN ('Premium', 'Superior', 'Luxury', 'Standard', 'Value'))
 );
 
--- A line earns the discount of the highest tier whose min_quantity it reaches.
-CREATE TABLE IF NOT EXISTS discount_tiers (
-    tier_id           INTEGER PRIMARY KEY,
-    category          TEXT NOT NULL,
-    min_quantity      INTEGER NOT NULL CHECK (min_quantity > 0),
-    discount_percent  INTEGER NOT NULL CHECK (discount_percent BETWEEN 0 AND 100)
+CREATE TABLE IF NOT EXISTS customers (
+    customer_id        TEXT PRIMARY KEY,    -- 'C-001' .. 'C-020'
+    name               TEXT NOT NULL,
+    discount_percent   REAL NOT NULL CHECK (discount_percent BETWEEN 5.0 AND 8.0),
+    sensitivity_class  TEXT NOT NULL CHECK (sensitivity_class IN (
+        'Loyal Customer',
+        'Friendly Customer',
+        'Stable Customer',
+        'Watchful Customer',
+        'Fast Reactive Customer'
+    ))
+);
+
+CREATE TABLE IF NOT EXISTS competitor_prices (
+    material_id             TEXT PRIMARY KEY REFERENCES products (material_id),
+    competitor_name         TEXT NOT NULL,
+    last_net_price_cents    INTEGER NOT NULL CHECK (last_net_price_cents >= 0),
+    competitor_price_cents  INTEGER NOT NULL CHECK (competitor_price_cents >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS margin_constraints (
+    margin_class    TEXT PRIMARY KEY,
+    min_margin_pct  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS revenue_constraints (
+    revenue_class   TEXT PRIMARY KEY,
+    min_growth_pct  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS competitor_constraints (
+    margin_class   TEXT NOT NULL,
+    revenue_class  TEXT NOT NULL,
+    delta_pct      REAL NOT NULL,
+    PRIMARY KEY (margin_class, revenue_class)
+);
+
+CREATE TABLE IF NOT EXISTS constraint_priorities (
+    constraint_name  TEXT PRIMARY KEY,
+    priority         INTEGER NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS orders (
-    order_id     TEXT PRIMARY KEY,          -- 'O-' followed by 7 digits, e.g. O-0000042
-    customer_id  TEXT NOT NULL REFERENCES customers (customer_id),
-    order_date   TEXT NOT NULL
+    order_id     TEXT PRIMARY KEY,          -- 'O-0000001' .. 'O-1000000'
+    order_date   TEXT NOT NULL,             -- ISO YYYY-MM-DD (Year 1: 2025, Year 2: 2026)
+    customer_id  TEXT NOT NULL REFERENCES customers (customer_id)
 );
 
 CREATE TABLE IF NOT EXISTS order_lines (
-    line_id      INTEGER PRIMARY KEY,
-    order_id     TEXT NOT NULL REFERENCES orders (order_id),
-    line_number  INTEGER NOT NULL,          -- 1-based within an order
-    sku          TEXT NOT NULL REFERENCES products (sku),
-    quantity     INTEGER NOT NULL CHECK (quantity > 0)
+    line_id                INTEGER PRIMARY KEY,
+    order_id               TEXT NOT NULL REFERENCES orders (order_id),
+    line_number            INTEGER NOT NULL,
+    material_id            TEXT NOT NULL REFERENCES products (material_id),
+    qty                    INTEGER NOT NULL CHECK (qty > 0),
+    uom                    TEXT NOT NULL,
+    currency               TEXT NOT NULL,
+    unit_cost_cents        INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+    list_price_cents       INTEGER NOT NULL CHECK (list_price_cents >= 0),
+    discount_amount_cents  INTEGER NOT NULL CHECK (discount_amount_cents >= 0),
+    net_sale_amount_cents  INTEGER NOT NULL CHECK (net_sale_amount_cents >= 0),
+    cogs_cents             INTEGER NOT NULL CHECK (cogs_cents >= 0),
+    cts_cents              INTEGER NOT NULL CHECK (cts_cents >= 0)
 );
