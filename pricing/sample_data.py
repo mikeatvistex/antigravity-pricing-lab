@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 import sqlite3
 
-from pricing.rules import price_line
+from pricing.rules import CustomerContract, find_active_contract, price_line
 
 SCHEMA_PATH = pathlib.Path(__file__).resolve().parent.parent / "db" / "schema.sql"
 
@@ -64,9 +64,18 @@ def ensure_sample_db(db_path: str | pathlib.Path) -> pathlib.Path:
             ("O-0000002", "2025-09-21", "C-000002"),
             ("O-0000003", "2026-06-02", "C-000001"),
         ]
+        customer_contracts = [
+            (1, "C-000001", "P-00001", 9800, "2025-01-01", "2025-12-31"),
+            (2, "C-000002", "P-00002", 8600, "2025-01-01", "2025-12-31"),
+        ]
+        contract_objs = [
+            CustomerContract(cid, mid, price, start, end)
+            for _, cid, mid, price, start, end in customer_contracts
+        ]
 
         cust_disc = {c[0]: c[2] for c in customers}
         prod_map = {p[0]: (p[2], p[3], p[4], p[5]) for p in products}
+        order_dates = {o[0]: o[1] for o in orders}
         raw_lines = [
             (1, "O-0000001", 1, "C-000001", "P-00001", 20),
             (2, "O-0000001", 2, "C-000001", "P-00003", 15),
@@ -77,12 +86,24 @@ def ensure_sample_db(db_path: str | pathlib.Path) -> pathlib.Path:
         line_rows = []
         for lid, oid, lnum, cid, mid, qty in raw_lines:
             uom, curr, cost, lp = prod_map[mid]
-            pl = price_line(mid, qty, cost, lp, cust_disc[cid])
+            active_contract = find_active_contract(
+                contract_objs, cid, mid, order_dates[oid]
+            )
+            pl = price_line(
+                mid,
+                qty,
+                cost,
+                lp,
+                cust_disc[cid],
+                contract_price_cents=(
+                    active_contract.contract_price_cents if active_contract else None
+                ),
+            )
             line_rows.append((
                 lid, oid, lnum, mid, qty, uom, curr,
                 pl.unit_cost_cents, pl.list_price_cents,
                 pl.discount_amount_cents, pl.net_sale_amount_cents,
-                pl.cogs_cents, pl.cts_cents,
+                pl.cogs_cents, pl.cts_cents, pl.is_contracted,
             ))
 
         comp_prices = [
@@ -101,9 +122,10 @@ def ensure_sample_db(db_path: str | pathlib.Path) -> pathlib.Path:
             conn.executemany("INSERT INTO revenue_constraints VALUES (?, ?)", revenue_constraints)
             conn.executemany("INSERT INTO competitor_constraints VALUES (?, ?, ?)", competitor_constraints)
             conn.executemany("INSERT INTO constraint_priorities VALUES (?, ?)", priorities)
+            conn.executemany("INSERT INTO customer_contracts VALUES (?, ?, ?, ?, ?, ?)", customer_contracts)
             conn.executemany("INSERT INTO orders VALUES (?, ?, ?)", orders)
             conn.executemany(
-                "INSERT INTO order_lines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO order_lines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 line_rows,
             )
     finally:

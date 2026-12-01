@@ -16,10 +16,18 @@ class CustomerSummary:
     order_count: int
     net_revenue_cents: int
     net_margin_cents: int
+    contracted_line_count: int = 0
 
 
 def get_table_counts(conn: sqlite3.Connection) -> dict[str, int]:
-    tables = ("products", "customers", "competitor_prices", "orders", "order_lines")
+    tables = (
+        "products",
+        "customers",
+        "competitor_prices",
+        "customer_contracts",
+        "orders",
+        "order_lines",
+    )
     return {
         table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
         for table in tables
@@ -30,13 +38,14 @@ def get_customer_summary(
     conn: sqlite3.Connection,
     customer_id: str,
 ) -> CustomerSummary:
-    """Compute total net revenue and net margin (Net - COGS - CTS) in one joined query."""
+    """Compute total net revenue, net margin (Net - COGS - CTS), and contracted lines in one joined query."""
     row = conn.execute(
         """
         SELECT
             COUNT(DISTINCT o.order_id),
             COALESCE(SUM(ol.net_sale_amount_cents), 0),
-            COALESCE(SUM(ol.net_sale_amount_cents - ol.cogs_cents - ol.cts_cents), 0)
+            COALESCE(SUM(ol.net_sale_amount_cents - ol.cogs_cents - ol.cts_cents), 0),
+            COALESCE(SUM(ol.is_contracted), 0)
         FROM orders o
         LEFT JOIN order_lines ol ON ol.order_id = o.order_id
         WHERE o.customer_id = ?
@@ -49,6 +58,7 @@ def get_customer_summary(
         order_count=int(row[0]),
         net_revenue_cents=int(row[1]),
         net_margin_cents=int(row[2]),
+        contracted_line_count=int(row[3]),
     )
 
 
@@ -82,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"Customer {summary.customer_id}: "
                 f"{summary.order_count:,} orders, "
                 f"net revenue = {format_dollars(summary.net_revenue_cents)}, "
-                f"net margin = {format_dollars(summary.net_margin_cents)} "
+                f"net margin = {format_dollars(summary.net_margin_cents)}, "
+                f"contracted lines = {summary.contracted_line_count:,} "
                 f"in {elapsed_ms:,.1f} ms"
             )
     finally:
