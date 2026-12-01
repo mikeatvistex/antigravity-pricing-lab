@@ -26,6 +26,7 @@ SELECT
     ol.net_sale_amount_cents,
     ol.cogs_cents,
     ol.cts_cents,
+    ol.is_contracted,
     (ol.net_sale_amount_cents - ol.cogs_cents) AS gross_margin_cents,
     (ol.net_sale_amount_cents - ol.cogs_cents - ol.cts_cents) AS net_margin_cents
 FROM order_lines ol

@@ -47,6 +47,10 @@ class BridgeReport:
     margin_price_effect_cents: int
     margin_cost_inflation_cents: int
     margin_cts_effect_cents: int
+    y1_contracted_lines: int
+    y2_contracted_lines: int
+    y1_contracted_rev_cents: int
+    y2_contracted_rev_cents: int
 
 
 def format_dollars(cents: int) -> str:
@@ -238,7 +242,9 @@ def compute_use_case_4_bridge(conn: sqlite3.Connection) -> BridgeReport:
             SUM(ol.qty) AS total_qty,
             SUM(ol.net_sale_amount_cents) AS total_net,
             SUM(ol.cogs_cents) AS total_cogs,
-            SUM(ol.cts_cents) AS total_cts
+            SUM(ol.cts_cents) AS total_cts,
+            SUM(ol.is_contracted) AS contracted_lines,
+            SUM(CASE WHEN ol.is_contracted = 1 THEN ol.net_sale_amount_cents ELSE 0 END) AS contracted_rev
         FROM order_lines ol
         JOIN orders o ON o.order_id = ol.order_id
         WHERE substr(o.order_date, 1, 4) IN ('2025', '2026')
@@ -246,20 +252,27 @@ def compute_use_case_4_bridge(conn: sqlite3.Connection) -> BridgeReport:
         """
     ).fetchall()
 
-    by_prod: dict[str, dict[str, tuple[int, int, int, int]]] = {}
-    for mat_id, yr, qty, net, cogs, cts in rows:
-        by_prod.setdefault(str(mat_id), {})[str(yr)] = (int(qty), int(net), int(cogs), int(cts))
+    by_prod: dict[str, dict[str, tuple[int, int, int, int, int, int]]] = {}
+    for mat_id, yr, qty, net, cogs, cts, c_lines, c_rev in rows:
+        by_prod.setdefault(str(mat_id), {})[str(yr)] = (
+            int(qty), int(net), int(cogs), int(cts), int(c_lines or 0), int(c_rev or 0)
+        )
 
     y1_rev = y2_rev = y1_mar = y2_mar = 0
+    y1_c_lines = y2_c_lines = y1_c_rev = y2_c_rev = 0
     rev_vol = mar_vol = mar_price = mar_cost_inf = 0.0
 
     for mat_id in sorted(by_prod):
-        q1, n1, c1, s1 = by_prod[mat_id].get("2025", (0, 0, 0, 0))
-        q2, n2, c2, s2 = by_prod[mat_id].get("2026", (0, 0, 0, 0))
+        q1, n1, c1, s1, cl1, cr1 = by_prod[mat_id].get("2025", (0, 0, 0, 0, 0, 0))
+        q2, n2, c2, s2, cl2, cr2 = by_prod[mat_id].get("2026", (0, 0, 0, 0, 0, 0))
         y1_rev += n1
         y2_rev += n2
         y1_mar += (n1 - c1 - s1)
         y2_mar += (n2 - c2 - s2)
+        y1_c_lines += cl1
+        y2_c_lines += cl2
+        y1_c_rev += cr1
+        y2_c_rev += cr2
 
         if q1 > 0 and q2 > 0:
             p1, p2 = n1 / q1, n2 / q2
@@ -290,6 +303,10 @@ def compute_use_case_4_bridge(conn: sqlite3.Connection) -> BridgeReport:
         margin_price_effect_cents=mar_price_i,
         margin_cost_inflation_cents=mar_cost_i,
         margin_cts_effect_cents=mar_cts_i,
+        y1_contracted_lines=y1_c_lines,
+        y2_contracted_lines=y2_c_lines,
+        y1_contracted_rev_cents=y1_c_rev,
+        y2_contracted_rev_cents=y2_c_rev,
     )
 
 
@@ -345,6 +362,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  + Cost Inflation Effect:    {format_dollars(bridge.margin_cost_inflation_cents)}")
     print(f"  + CTS Effect:               {format_dollars(bridge.margin_cts_effect_cents)}")
     print(f"  = Year 2 (2026) Net Margin: {format_dollars(bridge.y2_margin_cents)}")
+
+    y1_c_pct = (bridge.y1_contracted_rev_cents / bridge.y1_revenue_cents * 100.0) if bridge.y1_revenue_cents else 0.0
+    y2_c_pct = (bridge.y2_contracted_rev_cents / bridge.y2_revenue_cents * 100.0) if bridge.y2_revenue_cents else 0.0
+    print("\nContracted Lines Flag:")
+    print(
+        f"  Year 1 (2025) Contracted:   {bridge.y1_contracted_lines:,} lines | "
+        f"{format_dollars(bridge.y1_contracted_rev_cents)} ({y1_c_pct:.2f}% of net revenue)"
+    )
+    print(
+        f"  Year 2 (2026) Contracted:   {bridge.y2_contracted_lines:,} lines | "
+        f"{format_dollars(bridge.y2_contracted_rev_cents)} ({y2_c_pct:.2f}% of net revenue)"
+    )
     return 0
 
 

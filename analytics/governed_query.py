@@ -91,7 +91,9 @@ def run_governed_bridge(db_path: str, where_clause: str = "1=1") -> dict[str, in
                 SUM(qty) AS total_qty,
                 SUM(net_sale_amount_cents) AS total_net,
                 SUM(cogs_cents) AS total_cogs,
-                SUM(cts_cents) AS total_cts
+                SUM(cts_cents) AS total_cts,
+                SUM(is_contracted) AS contracted_lines,
+                SUM(CASE WHEN is_contracted = 1 THEN net_sale_amount_cents ELSE 0 END) AS contracted_rev
             FROM v_governed_sales
             WHERE order_year IN ('2025', '2026') AND ({where_clause})
             GROUP BY material_id, order_year
@@ -100,19 +102,26 @@ def run_governed_bridge(db_path: str, where_clause: str = "1=1") -> dict[str, in
     finally:
         conn.close()
 
-    by_prod: dict[str, dict[str, tuple[int, int, int, int]]] = {}
-    for m, yr, q, n, c, s in rows:
-        by_prod.setdefault(str(m), {})[str(yr)] = (int(q), int(n), int(c), int(s))
+    by_prod: dict[str, dict[str, tuple[int, int, int, int, int, int]]] = {}
+    for m, yr, q, n, c, s, cl, cr in rows:
+        by_prod.setdefault(str(m), {})[str(yr)] = (
+            int(q), int(n), int(c), int(s), int(cl or 0), int(cr or 0)
+        )
 
     y1_rev = y2_rev = y1_nm = y2_nm = 0
+    y1_c_lines = y2_c_lines = y1_c_rev = y2_c_rev = 0
     rev_vol = mar_vol = mar_price = mar_cost = 0.0
     for m in sorted(by_prod):
-        q1, n1, c1, s1 = by_prod[m].get("2025", (0, 0, 0, 0))
-        q2, n2, c2, s2 = by_prod[m].get("2026", (0, 0, 0, 0))
+        q1, n1, c1, s1, cl1, cr1 = by_prod[m].get("2025", (0, 0, 0, 0, 0, 0))
+        q2, n2, c2, s2, cl2, cr2 = by_prod[m].get("2026", (0, 0, 0, 0, 0, 0))
         y1_rev += n1
         y2_rev += n2
         y1_nm += (n1 - c1 - s1)
         y2_nm += (n2 - c2 - s2)
+        y1_c_lines += cl1
+        y2_c_lines += cl2
+        y1_c_rev += cr1
+        y2_c_rev += cr2
         if q1 > 0 and q2 > 0:
             p1, p2 = n1 / q1, n2 / q2
             uc1, uc2 = c1 / q1, c2 / q2
@@ -135,6 +144,10 @@ def run_governed_bridge(db_path: str, where_clause: str = "1=1") -> dict[str, in
         "y1_rev": y1_rev, "y2_rev": y2_rev, "rev_vol": rv, "rev_price": rp,
         "y1_nm": y1_nm, "y2_nm": y2_nm, "mar_vol": mv, "mar_price": mp,
         "mar_cost": mc, "mar_cts": ms,
+        "y1_contracted_lines": y1_c_lines,
+        "y2_contracted_lines": y2_c_lines,
+        "y1_contracted_rev": y1_c_rev,
+        "y2_contracted_rev": y2_c_rev,
     }
 
 
@@ -189,6 +202,12 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Net Margin: {_fmt(b['y1_nm'])} + Vol {_fmt(b['mar_vol'])} + Price {_fmt(b['mar_price'])} "
             f"+ CostInf {_fmt(b['mar_cost'])} + CTS {_fmt(b['mar_cts'])} = {_fmt(b['y2_nm'])}"
+        )
+        y1_c_pct = (b["y1_contracted_rev"] / b["y1_rev"] * 100.0) if b["y1_rev"] else 0.0
+        y2_c_pct = (b["y2_contracted_rev"] / b["y2_rev"] * 100.0) if b["y2_rev"] else 0.0
+        print(
+            f"Contracted: Y1 {b['y1_contracted_lines']:,} lines ({_fmt(b['y1_contracted_rev'])}, {y1_c_pct:.2f}%) | "
+            f"Y2 {b['y2_contracted_lines']:,} lines ({_fmt(b['y2_contracted_rev'])}, {y2_c_pct:.2f}%)"
         )
         print(f"[AUDIT] exact_cent_reconciled=True elapsed={ms:.1f}ms filter=({args.where})")
 
