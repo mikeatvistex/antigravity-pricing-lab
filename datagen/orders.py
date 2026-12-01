@@ -69,13 +69,60 @@ def _assign_order_customers(
     return assigned
 
 
-def _assign_order_dates(rng: random.Random, order_count: int) -> list[str]:
-    """Assign ISO 8601 order dates in 2024-01-01..2026-12-31 with guaranteed leap-day orders."""
-    n_dates = len(_ALL_DATES)
-    all_dates = _ALL_DATES
-    randrange = rng.randrange
+_MONTHLY_SEASONALITY: dict[int, int] = {
+    1: 88,   # Post-holiday lull
+    2: 92,
+    3: 115,  # Q1 close
+    4: 95,
+    5: 98,
+    6: 118,  # Q2 close
+    7: 90,   # Summer dip
+    8: 92,
+    9: 116,  # Q3 close
+    10: 105,
+    11: 115,
+    12: 145, # Q4 budget flush
+}
 
-    dates = [all_dates[randrange(n_dates)] for _ in range(order_count)]
+
+def _build_seasonal_cum_weights() -> tuple[int, ...]:
+    """Build deterministic integer cumulative weights with trend + B2B seasonality."""
+    cum: list[int] = []
+    running = 0
+    for iso in _ALL_DATES:
+        d = datetime.date.fromisoformat(iso)
+        month_index = (d.year - 2024) * 12 + (d.month - 1)  # 0..35
+        trend = 100 + month_index * 2  # ~+24% YoY steady growth
+        seasonal = _MONTHLY_SEASONALITY[d.month]
+        dow_mult = 10 if d.weekday() < 5 else 3  # B2B weekday vs weekend
+        running += trend * seasonal * dow_mult
+        cum.append(running)
+    return tuple(cum)
+
+
+_SEASONAL_CUM_WEIGHTS: tuple[int, ...] = _build_seasonal_cum_weights()
+
+
+def _assign_order_dates(
+    rng: random.Random,
+    order_count: int,
+    signal: str = "uniform",
+) -> list[str]:
+    """Assign ISO 8601 order dates in 2024-01-01..2026-12-31 with guaranteed leap-day orders."""
+    all_dates = _ALL_DATES
+
+    if signal == "uniform":
+        n_dates = len(all_dates)
+        randrange = rng.randrange
+        dates = [all_dates[randrange(n_dates)] for _ in range(order_count)]
+    elif signal == "seasonal":
+        dates = rng.choices(
+            all_dates,
+            cum_weights=_SEASONAL_CUM_WEIGHTS,
+            k=order_count,
+        )
+    else:
+        raise ValueError(f"Unsupported signal mode: {signal!r}")
 
     leap_target = min(order_count, max(1, (order_count * 50 + 249_999) // 250_000))
     leap_count = dates.count(_LEAP_DAY)
@@ -127,6 +174,7 @@ def generate_orders_and_lines(
     products: list[tuple[str, str, str, int]],
     discount_tiers: list[tuple[int, str, int, int]],
     order_count: int = 250_000,
+    signal: str = "uniform",
 ) -> tuple[
     list[tuple[str, str, str]],
     list[tuple[int, str, int, str, int]],
@@ -147,7 +195,7 @@ def generate_orders_and_lines(
     rng = make_rng(seed, "orders")
 
     order_customers = _assign_order_customers(rng, customer_ids, order_count)
-    order_dates = _assign_order_dates(rng, order_count)
+    order_dates = _assign_order_dates(rng, order_count, signal=signal)
     line_counts = _generate_line_counts(rng, order_count)
 
     orders: list[tuple[str, str, str]] = [

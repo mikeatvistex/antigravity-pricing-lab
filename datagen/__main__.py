@@ -38,6 +38,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=1.0,
         help="Scale factor for row counts (default: 1.0)",
     )
+    parser.add_argument(
+        "--signal",
+        choices=("uniform", "seasonal"),
+        default="uniform",
+        help="Order date distribution: uniform (default) or seasonal (trend + B2B seasonality)",
+    )
     args = parser.parse_args(argv)
     if args.scale <= 0:
         parser.error("--scale must be greater than 0")
@@ -68,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         products=products,
         discount_tiers=discount_tiers,
         order_count=order_count,
+        signal=args.signal,
     )
 
     db_path = pathlib.Path(args.db)
